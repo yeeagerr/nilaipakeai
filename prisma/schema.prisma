@@ -1,0 +1,540 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AssessmentScale {
+  NUMERIC_100
+  DESCRIPTIVE
+}
+
+enum AssessmentStatus {
+  DRAFT
+  RUBRIC_APPROVED
+  INTAKE
+  GRADING
+  REVIEW
+  FINALIZED
+  REOPENED
+}
+
+enum RubricStatus {
+  DRAFT
+  APPROVED
+}
+
+enum SubmissionSource {
+  PDF
+  DOCX
+  IMAGE
+  SHEET
+}
+
+enum SubmissionStatus {
+  UPLOADED
+  PREPROCESSED
+  QUEUED
+  TRANSCRIBING
+  GRADING
+  GRADED
+  REVIEWED
+  FINALIZED
+  FAILED_RETRYABLE
+  FAILED_PERMANENT
+}
+
+enum ConfidenceFlag {
+  GREEN
+  YELLOW
+  RED
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  EDITED
+  FLAGGED
+}
+
+enum ReviewActionType {
+  APPROVE
+  EDIT
+  FLAG
+}
+
+enum GradingRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum CreditLedgerType {
+  PURCHASE
+  TRIAL
+  RESERVE
+  CONSUME
+  REFUND
+  EXPIRE
+  ADJUST
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  name        String
+  plan        String       @default("FREE")
+  users       User[]
+  assessments Assessment[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("organizations")
+}
+
+model User {
+  id                   String           @id @default(cuid())
+  name                 String?
+  email                String           @unique
+  emailVerified        DateTime?
+  image                String?
+  googleSub            String?          @unique @map("google_sub")
+  role                 UserRole         @default(USER)
+  organizationId       String?          @map("organization_id")
+  organization         Organization?    @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  consentVersion       String?          @map("consent_version")
+  consentAt            DateTime?        @map("consent_at")
+  isTrialClaimed       Boolean          @default(false) @map("is_trial_claimed")
+  deviceFingerprint    String?          @map("device_fingerprint")
+  lastLoginIp          String?          @map("last_login_ip")
+  retentionDaysDefault Int              @default(30) @map("retention_days_default")
+  accounts             Account[]
+  sessions             Session[]
+  assessments          Assessment[]
+  reviewActions        ReviewAction[]
+  creditLedger         CreditLedger[]
+  payments             Payment[]
+  integrations         Integration[]
+  evalFeedbacks        EvalFeedback[]
+  auditLogs            AuditLog[]
+  analyticsEvents      AnalyticsEvent[]
+  exportTemplates      ExportTemplate[]
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Account {
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Assessment {
+  id                  String             @id @default(cuid())
+  ownerId             String             @map("owner_id")
+  owner               User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  organizationId      String?            @map("organization_id")
+  organization        Organization?      @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  title               String
+  subject             String
+  level               String
+  scale               AssessmentScale    @default(NUMERIC_100)
+  passingScore        Float?             @map("passing_score")
+  feedbackStyle       String             @default("ramah") @map("feedback_style")
+  feedbackLength      String             @default("sedang") @map("feedback_length")
+  status              AssessmentStatus   @default(DRAFT)
+  rubricVersionId     String?            @map("rubric_version_id")
+  retentionDays       Int                @default(30) @map("retention_days")
+  sheetSpreadsheetId  String?            @map("sheet_spreadsheet_id")
+  sheetName           String?            @map("sheet_name")
+  sheetColumnMapping  Json?              @map("sheet_column_mapping")
+  finalizedAt         DateTime?          @map("finalized_at")
+  finalizedBy         String?            @map("finalized_by")
+  questions           Question[]
+  rubricVersions      RubricVersion[]
+  submissions         Submission[]
+  rosterEntries       ClassRosterEntry[]
+  jobs                JobRecord[]
+  analyticsEvents     AnalyticsEvent[]
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+
+  @@index([ownerId, createdAt])
+  @@map("assessments")
+}
+
+model Question {
+  id           String      @id @default(cuid())
+  assessmentId String      @map("assessment_id")
+  assessment   Assessment  @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  no           Int
+  text         String
+  idealAnswer  String      @default("") @map("ideal_answer")
+  maxScore     Float       @default(100) @map("max_score")
+  criteria     Criterion[]
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  @@unique([assessmentId, no])
+  @@map("questions")
+}
+
+model RubricVersion {
+  id           String        @id @default(cuid())
+  assessmentId String        @map("assessment_id")
+  assessment   Assessment    @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  version      Int
+  status       RubricStatus  @default(DRAFT)
+  criteria     Criterion[]
+  gradingRuns  GradingRun[]
+  approvedAt   DateTime?     @map("approved_at")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  @@unique([assessmentId, version])
+  @@map("rubric_versions")
+}
+
+model Criterion {
+  id              String        @id @default(cuid())
+  rubricVersionId String        @map("rubric_version_id")
+  rubricVersion   RubricVersion @relation(fields: [rubricVersionId], references: [id], onDelete: Cascade)
+  questionId      String        @map("question_id")
+  question        Question      @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  name            String
+  description     String
+  maxPoints       Float         @map("max_points")
+  order           Int           @default(0)
+
+  @@index([rubricVersionId, questionId])
+  @@map("criteria")
+}
+
+model ClassRosterEntry {
+  id           String     @id @default(cuid())
+  assessmentId String     @map("assessment_id")
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  studentName  String     @map("student_name")
+  studentRef   String     @map("student_ref")
+
+  @@index([assessmentId])
+  @@map("class_roster_entries")
+}
+
+model Submission {
+  id                 String           @id @default(cuid())
+  assessmentId       String           @map("assessment_id")
+  assessment         Assessment       @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  studentName        String           @default("") @map("student_name")
+  studentRef         String           @default("") @map("student_ref")
+  idConfidence       Float            @default(0) @map("id_confidence")
+  source             SubmissionSource
+  sourceRow          Int?             @map("source_row")
+  sourceFilename     String?          @map("source_filename")
+  rawText            String?          @map("raw_text")
+  answersJson        Json?            @map("answers_json")
+  status             SubmissionStatus @default(UPLOADED)
+  flag               ConfidenceFlag   @default(GREEN)
+  imageQuality       Float?           @map("image_quality")
+  imageQualityIssues String[]         @default([]) @map("image_quality_issues")
+  transcript         String?
+  totalScore         Float?           @map("total_score")
+  maxTotalScore      Float?           @map("max_total_score")
+  overallFeedback    String?          @map("overall_feedback")
+  overallFlags       String[]         @default([]) @map("overall_flags")
+  creditCost         Int              @default(0) @map("credit_cost")
+  creditsReserved    Int              @default(0) @map("credits_reserved")
+  creditsRefunded    Boolean          @default(false) @map("credits_refunded")
+  errorMessage       String?          @map("error_message")
+  finalizedAt        DateTime?        @map("finalized_at")
+  files              SubmissionFile[]
+  gradingRuns        GradingRun[]
+  itemResults        ItemResult[]
+  jobs               JobRecord[]
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  @@index([assessmentId, flag, status])
+  @@map("submissions")
+}
+
+model SubmissionFile {
+  id            String     @id @default(cuid())
+  submissionId  String     @map("submission_id")
+  submission    Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  storageKey    String     @map("storage_key")
+  processedKey  String?    @map("processed_key")
+  pageNo        Int        @default(1) @map("page_no")
+  mime          String
+  bytes         Int
+  width         Int?
+  height        Int?
+  qualityScore  Float?     @map("quality_score")
+  qualityIssues String[]   @default([]) @map("quality_issues")
+  purgeAt       DateTime?  @map("purge_at")
+  purgedAt      DateTime?  @map("purged_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  @@index([purgeAt])
+  @@map("submission_files")
+}
+
+model GradingRun {
+  id              String           @id @default(cuid())
+  submissionId    String           @map("submission_id")
+  submission      Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  rubricVersionId String           @map("rubric_version_id")
+  rubricVersion   RubricVersion    @relation(fields: [rubricVersionId], references: [id], onDelete: Restrict)
+  promptVersion   String           @map("prompt_version")
+  modelTranscribe String?          @map("model_transcribe")
+  modelGrade      String           @map("model_grade")
+  tokensIn        Int              @default(0) @map("tokens_in")
+  tokensOut       Int              @default(0) @map("tokens_out")
+  tokensCached    Int              @default(0) @map("tokens_cached")
+  costIdr         Float            @default(0) @map("cost_idr")
+  latencyMs       Int              @default(0) @map("latency_ms")
+  rawJson         Json             @map("raw_json")
+  status          GradingRunStatus @default(RUNNING)
+  error           String?
+  itemResults     ItemResult[]
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  @@index([submissionId, createdAt])
+  @@map("grading_runs")
+}
+
+model ItemResult {
+  id              String         @id @default(cuid())
+  gradingRunId    String         @map("grading_run_id")
+  gradingRun      GradingRun     @relation(fields: [gradingRunId], references: [id], onDelete: Cascade)
+  submissionId    String         @map("submission_id")
+  submission      Submission     @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  questionNo      Int            @map("question_no")
+  questionId      String?        @map("question_id")
+  extractedAnswer String         @default("") @map("extracted_answer")
+  score           Float
+  maxScore        Float          @map("max_score")
+  criteriaScores  Json           @map("criteria_scores")
+  evidence        String[]       @default([])
+  deductionReason String         @default("") @map("deduction_reason")
+  feedback        String         @default("")
+  modelConfidence Float          @default(0) @map("model_confidence")
+  flag            ConfidenceFlag @default(GREEN)
+  flags           String[]       @default([])
+  reviewStatus    ReviewStatus   @default(PENDING) @map("review_status")
+  reviewActions   ReviewAction[]
+  evalFeedbacks   EvalFeedback[]
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  @@index([submissionId, questionNo])
+  @@map("item_results")
+}
+
+model ReviewAction {
+  id           String           @id @default(cuid())
+  itemResultId String           @map("item_result_id")
+  itemResult   ItemResult       @relation(fields: [itemResultId], references: [id], onDelete: Cascade)
+  userId       String           @map("user_id")
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action       ReviewActionType
+  oldValue     Json?            @map("old_value")
+  newValue     Json?            @map("new_value")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  @@index([itemResultId])
+  @@map("review_actions")
+}
+
+model CreditLedger {
+  id             String           @id @default(cuid())
+  userId         String           @map("user_id")
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           CreditLedgerType
+  amount         Int
+  refId          String?          @map("ref_id")
+  description    String?
+  idempotencyKey String?          @unique @map("idempotency_key")
+  expiresAt      DateTime?        @map("expires_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("credit_ledger")
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  userId      String        @map("user_id")
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gateway     String
+  gatewayRef  String        @unique @map("gateway_ref")
+  packageCode String        @map("package_code")
+  credits     Int
+  amountIdr   Int           @map("amount_idr")
+  status      PaymentStatus @default(PENDING)
+  checkoutUrl String?       @map("checkout_url")
+  paidAt      DateTime?     @map("paid_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@map("payments")
+}
+
+model Integration {
+  id                    String   @id @default(cuid())
+  userId                String   @map("user_id")
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider              String
+  encryptedRefreshToken String   @map("encrypted_refresh_token")
+  scopes                String
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, provider])
+  @@map("integrations")
+}
+
+model JobRecord {
+  id           String      @id @default(cuid())
+  type         String
+  assessmentId String?     @map("assessment_id")
+  assessment   Assessment? @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  submissionId String?     @map("submission_id")
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  attempt      Int         @default(0)
+  status       JobStatus   @default(QUEUED)
+  error        String?
+  startedAt    DateTime?   @map("started_at")
+  finishedAt   DateTime?   @map("finished_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  @@index([assessmentId, status])
+  @@map("jobs")
+}
+
+model EvalFeedback {
+  id            String     @id @default(cuid())
+  itemResultId  String     @map("item_result_id")
+  itemResult    ItemResult @relation(fields: [itemResultId], references: [id], onDelete: Cascade)
+  userId        String     @map("user_id")
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reason        String
+  expectedScore Float?     @map("expected_score")
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  @@map("eval_feedback")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?  @map("actor_id")
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String   @map("entity_id")
+  meta      Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId])
+  @@map("audit_log")
+}
+
+model AnalyticsEvent {
+  id           String      @id @default(cuid())
+  userId       String?     @map("user_id")
+  user         User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assessmentId String?     @map("assessment_id")
+  assessment   Assessment? @relation(fields: [assessmentId], references: [id], onDelete: SetNull)
+  event        String
+  properties   Json?
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  @@index([event, createdAt])
+  @@map("analytics_events")
+}
+
+model ExportTemplate {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  columns   Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("export_templates")
+}
+
+model AiRouteSetting {
+  route               String   @id
+  providerName        String   @default("9router") @map("provider_name")
+  baseUrl             String   @map("base_url")
+  encryptedApiKey     String   @map("encrypted_api_key")
+  model               String
+  inputPriceIdrPer1M  Float    @default(3000) @map("input_price_idr_per_1m")
+  cachedPriceIdrPer1M Float    @default(750) @map("cached_price_idr_per_1m")
+  outputPriceIdrPer1M Float    @default(12000) @map("output_price_idr_per_1m")
+  updatedBy           String?  @map("updated_by")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_route_settings")
+}
